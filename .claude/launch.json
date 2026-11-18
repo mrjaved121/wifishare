@@ -4,7 +4,7 @@
     {
       "name": "mobile",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8090", "--bind", "127.0.0.1", "--directory", "mobile"],
+      "runtimeArgs": ["-m", "http.server", "8090", "--bind", "127.0.0.1", "--directory", "docs"],
       "port": 8090
     }
   ]
