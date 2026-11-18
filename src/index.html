@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WiFiShare</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--text:#16181d;--muted:#6b7280;--line:#e3e5ea;--accent:#2563eb;--accent-text:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#111318;--card:#1b1e25;--text:#eceef2;--muted:#9aa1ad;--line:#2c3039;--accent:#4f8cff;--accent-text:#0b1020}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 16px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 10px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+button,.pick{font:inherit;font-weight:600;border:0;border-radius:9px;padding:12px 16px;background:var(--accent);color:var(--accent-text);cursor:pointer}
+.pick{display:block;text-align:center;border:2px dashed transparent}
+.pick.over{border-color:var(--accent-text)}
+input[type=file]{display:none}
+textarea{width:100%;min-height:72px;font:inherit;padding:10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--text);resize:vertical}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.name{flex:1;min-width:0;overflow-wrap:anywhere}
+.size{color:var(--muted);font-size:13px;white-space:nowrap}
+.small{padding:7px 12px;font-size:14px;text-decoration:none;border-radius:8px;background:var(--bg);color:var(--accent);border:1px solid var(--line);font-weight:600}
+.empty{color:var(--muted);font-size:14px;margin:0}
+progress{width:100%;height:6px;margin-top:4px}
+.note{white-space:pre-wrap}
+#ups .row{display:block}
+.err{color:#d43c3c}
+</style>
+</head>
+<body>
+<main>
+<h1>WiFiShare</h1>
+<p class="empty" id="peer" style="margin:-10px 0 14px"></p>
+
+<section>
+  <h2>Send files</h2>
+  <label class="pick" id="pick">Choose files<input type="file" id="file" multiple></label>
+  <div id="ups"></div>
+</section>
+
+<section>
+  <h2>Shared files</h2>
+  <div id="files"><p class="empty">Loading…</p></div>
+</section>
+
+<section>
+  <h2>Shared text</h2>
+  <textarea id="text" placeholder="Type or paste text, links, codes…"></textarea>
+  <p style="margin:10px 0 4px"><button id="send">Send text</button></p>
+  <div id="notes"></div>
+</section>
+</main>
+<script>
+var $ = function (id) { return document.getElementById(id); };
+function el(tag, cls, text) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function size(n) {
+  var u = ['B', 'KB', 'MB', 'GB'], i = 0;
+  while (n >= 1024 && i < 3) { n /= 1024; i++; }
+  return (i ? n.toFixed(1) : n) + ' ' + u[i];
+}
+
+var last = '';
+function refresh() {
+  fetch('/api/state').then(function (r) {
+    if (r.status == 401) { location.reload(); return null; }
+    return r.text();
+  }).then(function (t) {
+    if (t == null || t == last) return;
+    last = t;
+    var s = JSON.parse(t), files = $('files'), notes = $('notes');
+    $('peer').textContent = 'Private one-to-one link with ' + s.peer + '. No other device can see these files.';
+    files.textContent = '';
+    if (!s.files.length) files.appendChild(el('p', 'empty', 'Nothing here yet.'));
+    s.files.forEach(function (f) {
+      var row = el('div', 'row');
+      row.appendChild(el('span', 'name', f.n));
+      row.appendChild(el('span', 'size', size(f.s)));
+      var a = el('a', 'small', 'Download');
+      a.href = '/dl?n=' + encodeURIComponent(f.n);
+      a.setAttribute('download', f.n);
+      row.appendChild(a);
+      files.appendChild(row);
+    });
+    notes.textContent = '';
+    s.notes.forEach(function (n) {
+      var row = el('div', 'row');
+      row.appendChild(el('span', 'name note', n));
+      var b = el('button', 'small', 'Copy');
+      b.onclick = function () { copy(n); b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1200); };
+      row.appendChild(b);
+      notes.appendChild(row);
+    });
+  }).catch(function () {});
+}
+
+// navigator.clipboard needs HTTPS, so fall back to the selection-based copy on plain LAN HTTP.
+function copy(text) {
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text); return; }
+  var t = el('textarea');
+  t.value = text;
+  t.style.position = 'fixed';
+  t.style.opacity = '0';
+  document.body.appendChild(t);
+  t.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(t);
+}
+
+var queue = [], busy = false;
+function addFiles(list) {
+  for (var i = 0; i < list.length; i++) {
+    var row = el('div', 'row'), label = el('div', 'name', list[i].name + ' — waiting'), bar = el('progress');
+    bar.max = 1; bar.value = 0;
+    row.appendChild(label); row.appendChild(bar);
+    $('ups').appendChild(row);
+    queue.push({ file: list[i], label: label, bar: bar });
+  }
+  next();
+}
+function next() {
+  if (busy || !queue.length) return;
+  busy = true;
+  var u = queue.shift(), x = new XMLHttpRequest();
+  x.open('PUT', '/up?n=' + encodeURIComponent(u.file.name));
+  x.upload.onprogress = function (e) {
+    if (!e.lengthComputable) return;
+    u.bar.value = e.loaded / e.total;
+    u.label.textContent = u.file.name + ' — ' + Math.round(100 * e.loaded / e.total) + '%';
+  };
+  x.onloadend = function () {
+    var ok = x.status == 200;
+    u.bar.value = ok ? 1 : 0;
+    u.label.textContent = u.file.name + (ok ? ' — sent ✓' : ' — failed');
+    if (!ok) u.label.className += ' err';
+    busy = false;
+    refresh();
+    next();
+  };
+  x.send(u.file);
+}
+
+$('file').onchange = function () { addFiles(this.files); this.value = ''; };
+var pick = $('pick');
+document.addEventListener('dragover', function (e) { e.preventDefault(); pick.classList.add('over'); });
+document.addEventListener('dragleave', function () { pick.classList.remove('over'); });
+document.addEventListener('drop', function (e) {
+  e.preventDefault();
+  pick.classList.remove('over');
+  if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+});
+
+$('send').onclick = function () {
+  var v = $('text').value;
+  if (!v.trim()) return;
+  fetch('/api/note', { method: 'POST', body: v }).then(function () { $('text').value = ''; refresh(); });
+};
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

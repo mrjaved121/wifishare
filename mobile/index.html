@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>WiFiShare</title>
+<meta name="theme-color" content="#2563eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="WiFiShare">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--text:#16181d;--muted:#6b7280;--line:#e3e5ea;--accent:#2563eb;--accent-text:#fff;--ok:#15803d;--bad:#d43c3c}
+@media(prefers-color-scheme:dark){:root{--bg:#111318;--card:#1b1e25;--text:#eceef2;--muted:#9aa1ad;--line:#2c3039;--accent:#4f8cff;--accent-text:#0b1020;--ok:#4ade80;--bad:#f87171}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:520px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))}
+h1{font-size:22px;margin:4px 0 2px}
+h2{font-size:18px;margin:0 0 10px}
+.sub{color:var(--muted);font-size:14px;margin:0 0 16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:14px 16px;background:var(--accent);color:var(--accent-text);cursor:pointer;width:100%}
+button.alt{background:var(--bg);color:var(--accent);border:1px solid var(--line)}
+button.link{background:none;color:var(--muted);font-weight:500;padding:10px}
+button:disabled{opacity:.5}
+.hint{color:var(--muted);font-size:13px;margin:6px 0 16px;text-align:center}
+.msg{font-size:14px;margin:10px 0;text-align:center;min-height:20px}
+.bad{color:var(--bad)}
+#qr{display:block;width:100%;max-width:400px;margin:0 auto 10px;border-radius:8px;image-rendering:pixelated}
+.cam{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:1/1}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+details{margin-top:10px;font-size:14px;color:var(--muted)}
+summary{padding:6px 0;cursor:pointer}
+textarea{width:100%;min-height:72px;font:inherit;padding:10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--text);resize:vertical;margin-bottom:8px}
+.bar{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.bar b{flex:1;font-size:14px}
+.bar button{width:auto;padding:8px 14px;font-size:14px}
+.ok{color:var(--ok)}
+.pick{display:block;text-align:center;font-weight:600;border-radius:10px;padding:14px 16px;background:var(--accent);color:var(--accent-text);cursor:pointer}
+.pick.off{opacity:.5;pointer-events:none}
+input[type=file]{display:none}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.body{flex:1;min-width:0;overflow-wrap:anywhere}
+.who{display:block;color:var(--muted);font-size:12px}
+.note{white-space:pre-wrap}
+.small{width:auto;padding:7px 12px;font-size:14px;border-radius:8px;background:var(--bg);color:var(--accent);border:1px solid var(--line)}
+progress{width:100%;height:6px;display:block;margin-top:4px}
+.empty{color:var(--muted);font-size:14px;margin:0}
+</style>
+</head>
+<body>
+<main>
+<h1>WiFiShare</h1>
+<p class="sub">Private phone-to-phone sharing on the same Wi-Fi</p>
+
+<section id="home">
+  <p class="msg bad" id="homeMsg" hidden></p>
+  <button id="btnHost">Show my code</button>
+  <p class="hint">Tap this on the first phone</p>
+  <button id="btnGuest" class="alt">Scan a code</button>
+  <p class="hint">Tap this on the second phone</p>
+  <button id="btnInstall" class="alt" hidden>Install app</button>
+  <p class="hint" id="iosHint" hidden>To install on iPhone: tap the Share button, then “Add to Home Screen”.</p>
+  <p class="hint" style="margin-bottom:0">Files go directly between the two phones, encrypted. Nothing is uploaded to the internet.</p>
+</section>
+
+<section id="show" hidden>
+  <h2 id="showTitle"></h2>
+  <canvas id="qr" hidden></canvas>
+  <p class="msg" id="showMsg"></p>
+  <button id="btnNext" hidden>Next: scan their code</button>
+  <details id="showManual" hidden>
+    <summary>Can’t scan? Copy the code instead</summary>
+    <textarea id="codeOut" readonly></textarea>
+    <button id="btnCopy" class="alt">Copy code</button>
+  </details>
+  <button class="link" data-cancel>Cancel</button>
+</section>
+
+<section id="scan" hidden>
+  <h2 id="scanTitle"></h2>
+  <div class="cam" id="cam"><video id="video" playsinline muted></video></div>
+  <p class="msg" id="scanMsg"></p>
+  <details id="scanManual">
+    <summary>Can’t scan? Paste the code instead</summary>
+    <textarea id="codeIn" placeholder="Paste the code from the other device"></textarea>
+    <button id="btnPaste" class="alt">Use this code</button>
+  </details>
+  <button class="link" data-cancel>Cancel</button>
+</section>
+
+<div id="chat" hidden>
+  <div class="bar"><b id="status"></b><button id="btnEnd" class="alt">Disconnect</button></div>
+  <section>
+    <label class="pick" id="pick">Send files<input type="file" id="file" multiple></label>
+    <textarea id="text" placeholder="Or type text, a link, a code…" style="margin-top:12px"></textarea>
+    <button id="btnText" class="alt">Send text</button>
+  </section>
+  <section>
+    <div id="feed"><p class="empty" id="feedEmpty">Nothing shared yet.</p></div>
+  </section>
+</div>
+</main>
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/jsQR.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
