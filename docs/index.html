@@ -16,9 +16,10 @@
 @media(prefers-color-scheme:dark){:root{--bg:#111318;--card:#1b1e25;--text:#eceef2;--muted:#9aa1ad;--line:#2c3039;--accent:#4f8cff;--accent-text:#0b1020;--ok:#4ade80;--bad:#f87171}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI","Noto Nastaliq Urdu",sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:520px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))}
-h1{font-size:22px;margin:4px 0 2px}
+.top{display:flex;align-items:center;gap:10px}
+h1{font-size:22px;margin:4px 0 2px;flex:1}
 h2{font-size:18px;margin:0 0 10px}
 .sub{color:var(--muted);font-size:14px;margin:0 0 16px}
 section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
@@ -29,6 +30,8 @@ button:disabled{opacity:.5}
 .hint{color:var(--muted);font-size:13px;margin:6px 0 16px;text-align:center}
 .msg{font-size:14px;margin:10px 0;text-align:center;min-height:20px}
 .bad{color:var(--bad)}
+.ok{color:var(--ok)}
+.note-box{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14px;margin:0 0 14px;text-align:center}
 #qr{display:block;width:100%;max-width:400px;margin:0 auto 10px;border-radius:8px;image-rendering:pixelated}
 .cam{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:1/1}
 .cam video{width:100%;height:100%;object-fit:cover;display:block}
@@ -37,8 +40,8 @@ summary{padding:6px 0;cursor:pointer}
 textarea{width:100%;min-height:72px;font:inherit;padding:10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--text);resize:vertical;margin-bottom:8px}
 .bar{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .bar b{flex:1;font-size:14px}
-.bar button{width:auto;padding:8px 14px;font-size:14px}
-.ok{color:var(--ok)}
+.bar button,.small{width:auto;padding:8px 14px;font-size:14px}
+.two{display:flex;gap:8px}
 .pick{display:block;text-align:center;font-weight:600;border-radius:10px;padding:14px 16px;background:var(--accent);color:var(--accent-text);cursor:pointer}
 .pick.off{opacity:.5;pointer-events:none}
 input[type=file]{display:none}
@@ -46,39 +49,48 @@ input[type=file]{display:none}
 .row:first-child{border-top:0}
 .body{flex:1;min-width:0;overflow-wrap:anywhere}
 .who{display:block;color:var(--muted);font-size:12px}
+.who.bad{color:var(--bad)}
 .note{white-space:pre-wrap}
-.small{width:auto;padding:7px 12px;font-size:14px;border-radius:8px;background:var(--bg);color:var(--accent);border:1px solid var(--line)}
+.small{border-radius:8px;background:var(--bg);color:var(--accent);border:1px solid var(--line);flex:none}
+.thumb{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none;background:var(--bg)}
 progress{width:100%;height:6px;display:block;margin-top:4px}
 .empty{color:var(--muted);font-size:14px;margin:0}
+#histList .row{padding:8px 0;color:var(--text)}
 </style>
 </head>
 <body>
 <main>
-<h1>WiFiShare</h1>
-<p class="sub">Private phone-to-phone sharing on the same Wi-Fi</p>
+<div class="top"><h1>WiFiShare</h1><button id="btnLang" class="small"></button></div>
+<p class="sub" data-i18n="appSub"></p>
 
 <section id="home">
   <p class="msg bad" id="homeMsg" hidden></p>
-  <button id="btnHost">Show my code</button>
-  <p class="hint">Tap this on the first phone</p>
-  <button id="btnGuest" class="alt">Scan a code</button>
-  <p class="hint">Tap this on the second phone</p>
-  <button id="btnInstall" class="alt" hidden>Install app</button>
-  <p class="hint" id="iosHint" hidden>To install on iPhone: tap the Share button, then “Add to Home Screen”.</p>
-  <p class="hint" style="margin-bottom:0">Files go directly between the two phones, encrypted. Nothing is uploaded to the internet.</p>
+  <p class="note-box" id="pending" hidden></p>
+  <button id="btnHost" data-i18n="showCode"></button>
+  <p class="hint" data-i18n="firstPhone"></p>
+  <button id="btnGuest" class="alt" data-i18n="scanCode"></button>
+  <p class="hint" data-i18n="secondPhone"></p>
+  <button id="btnInstall" class="alt" hidden data-i18n="install"></button>
+  <p class="hint" id="iosHint" hidden data-i18n="iosHint"></p>
+  <p class="hint" style="margin-bottom:0" data-i18n="privacy"></p>
+  <details>
+    <summary data-i18n="history"></summary>
+    <div id="histList"></div>
+    <button id="btnClear" class="link" data-i18n="clear"></button>
+  </details>
 </section>
 
 <section id="show" hidden>
   <h2 id="showTitle"></h2>
   <canvas id="qr" hidden></canvas>
   <p class="msg" id="showMsg"></p>
-  <button id="btnNext" hidden>Next: scan their code</button>
+  <button id="btnNext" hidden data-i18n="next"></button>
   <details id="showManual" hidden>
-    <summary>Can’t scan? Copy the code instead</summary>
-    <textarea id="codeOut" readonly></textarea>
-    <button id="btnCopy" class="alt">Copy code</button>
+    <summary data-i18n="cantScanCopy"></summary>
+    <textarea id="codeOut" readonly dir="ltr"></textarea>
+    <button id="btnCopy" class="alt" data-i18n="copyCode"></button>
   </details>
-  <button class="link" data-cancel>Cancel</button>
+  <button class="link" data-cancel data-i18n="cancel"></button>
 </section>
 
 <section id="scan" hidden>
@@ -86,22 +98,27 @@ progress{width:100%;height:6px;display:block;margin-top:4px}
   <div class="cam" id="cam"><video id="video" playsinline muted></video></div>
   <p class="msg" id="scanMsg"></p>
   <details id="scanManual">
-    <summary>Can’t scan? Paste the code instead</summary>
-    <textarea id="codeIn" placeholder="Paste the code from the other device"></textarea>
-    <button id="btnPaste" class="alt">Use this code</button>
+    <summary data-i18n="cantScanPaste"></summary>
+    <textarea id="codeIn" dir="ltr" data-i18n-ph="pastePh"></textarea>
+    <button id="btnPaste" class="alt" data-i18n="useCode"></button>
   </details>
-  <button class="link" data-cancel>Cancel</button>
+  <button class="link" data-cancel data-i18n="cancel"></button>
 </section>
 
 <div id="chat" hidden>
-  <div class="bar"><b id="status"></b><button id="btnEnd" class="alt">Disconnect</button></div>
+  <div class="bar"><b id="status"></b><button id="btnEnd" class="alt"></button></div>
   <section>
-    <label class="pick" id="pick">Send files<input type="file" id="file" multiple></label>
-    <textarea id="text" placeholder="Or type text, a link, a code…" style="margin-top:12px"></textarea>
-    <button id="btnText" class="alt">Send text</button>
+    <label class="pick" id="pick"><span data-i18n="sendFiles"></span><input type="file" id="file" multiple></label>
+    <textarea id="text" style="margin-top:12px" data-i18n-ph="textPh"></textarea>
+    <div class="two">
+      <button id="btnText" class="alt" data-i18n="sendText"></button>
+      <button id="btnClip" class="alt" data-i18n="sendClip"></button>
+    </div>
+    <p class="msg bad" id="clipMsg" style="min-height:0;margin:8px 0 0"></p>
   </section>
   <section>
-    <div id="feed"><p class="empty" id="feedEmpty">Nothing shared yet.</p></div>
+    <button id="btnSaveAll" hidden style="margin-bottom:10px" data-i18n="saveAll"></button>
+    <div id="feed"><p class="empty" id="feedEmpty" data-i18n="nothing"></p></div>
   </section>
 </div>
 </main>

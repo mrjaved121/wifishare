@@ -8,9 +8,11 @@
 :root{--bg:#f4f5f7;--card:#fff;--text:#16181d;--muted:#6b7280;--line:#e3e5ea;--accent:#2563eb;--accent-text:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#111318;--card:#1b1e25;--text:#eceef2;--muted:#9aa1ad;--line:#2c3039;--accent:#4f8cff;--accent-text:#0b1020}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI","Noto Nastaliq Urdu",sans-serif}
 main{max-width:640px;margin:0 auto;padding:16px}
-h1{font-size:20px;margin:4px 0 16px}
+.top{display:flex;align-items:center;gap:10px}
+h1{font-size:20px;margin:4px 0;flex:1}
 h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 10px}
 section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
 button,.pick{font:inherit;font-weight:600;border:0;border-radius:9px;padding:12px 16px;background:var(--accent);color:var(--accent-text);cursor:pointer}
@@ -28,33 +30,70 @@ progress{width:100%;height:6px;margin-top:4px}
 .note{white-space:pre-wrap}
 #ups .row{display:block}
 .err{color:#d43c3c}
+.two{display:flex;gap:8px;margin:10px 0 4px}
 </style>
 </head>
 <body>
 <main>
-<h1>WiFiShare</h1>
-<p class="empty" id="peer" style="margin:-10px 0 14px"></p>
+<div class="top"><h1>WiFiShare</h1><button class="small" id="lang"></button></div>
+<p class="empty" id="peer" style="margin:0 0 14px"></p>
 
 <section>
-  <h2>Send files</h2>
-  <label class="pick" id="pick">Choose files<input type="file" id="file" multiple></label>
+  <h2 data-i18n="sendFiles"></h2>
+  <label class="pick" id="pick"><span data-i18n="choose"></span><input type="file" id="file" multiple></label>
   <div id="ups"></div>
 </section>
 
 <section>
-  <h2>Shared files</h2>
-  <div id="files"><p class="empty">Loading…</p></div>
+  <h2 data-i18n="sharedFiles"></h2>
+  <div id="files"></div>
 </section>
 
 <section>
-  <h2>Shared text</h2>
-  <textarea id="text" placeholder="Type or paste text, links, codes…"></textarea>
-  <p style="margin:10px 0 4px"><button id="send">Send text</button></p>
+  <h2 data-i18n="sharedText"></h2>
+  <textarea id="text" data-i18n-ph="textPh"></textarea>
+  <div class="two">
+    <button id="send" data-i18n="sendText"></button>
+    <button id="clip" class="small" hidden data-i18n="sendClip"></button>
+  </div>
   <div id="notes"></div>
 </section>
 </main>
 <script>
 var $ = function (id) { return document.getElementById(id); };
+var STR = {
+  en: {
+    sendFiles: 'Send files', choose: 'Choose files', sharedFiles: 'Shared files', sharedText: 'Shared text',
+    textPh: 'Type or paste text, links, codes…', sendText: 'Send text', sendClip: 'Send clipboard',
+    nothing: 'Nothing here yet.', download: 'Download', copy: 'Copy', copied: 'Copied',
+    waiting: 'waiting', sent: 'sent ✓', failed: 'failed', thisPc: 'this PC',
+    peer: 'Private one-to-one link with {0}. No other device can see these files.'
+  },
+  ur: {
+    sendFiles: 'فائلیں بھیجیں', choose: 'فائلیں منتخب کریں', sharedFiles: 'مشترکہ فائلیں', sharedText: 'مشترکہ متن',
+    textPh: 'متن، لنک یا کوڈ لکھیں یا پیسٹ کریں…', sendText: 'متن بھیجیں', sendClip: 'کلپ بورڈ بھیجیں',
+    nothing: 'ابھی یہاں کچھ نہیں۔', download: 'ڈاؤن لوڈ', copy: 'کاپی', copied: 'کاپی ہو گیا',
+    waiting: 'انتظار میں', sent: 'بھیج دیا ✓', failed: 'ناکام', thisPc: 'اس کمپیوٹر',
+    peer: '{0} کے ساتھ نجی، ایک سے ایک رابطہ۔ کوئی اور آلہ یہ فائلیں نہیں دیکھ سکتا۔'
+  }
+};
+var lang = 'en';
+try { lang = localStorage.getItem('lang') || ((navigator.language || '').indexOf('ur') == 0 ? 'ur' : 'en'); } catch (e) {}
+if (!STR[lang]) lang = 'en';
+function t(k) { return STR[lang][k] || STR.en[k]; }
+
+var last = '', state = null;
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang == 'ur' ? 'rtl' : 'ltr';
+  var i, list = document.querySelectorAll('[data-i18n]');
+  for (i = 0; i < list.length; i++) list[i].textContent = t(list[i].getAttribute('data-i18n'));
+  list = document.querySelectorAll('[data-i18n-ph]');
+  for (i = 0; i < list.length; i++) list[i].placeholder = t(list[i].getAttribute('data-i18n-ph'));
+  $('lang').textContent = lang == 'en' ? 'اردو' : 'English';
+  if (state) render(state);
+}
+
 function el(tag, cls, text) {
   var e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -67,57 +106,61 @@ function size(n) {
   return (i ? n.toFixed(1) : n) + ' ' + u[i];
 }
 
-var last = '';
+function render(s) {
+  var files = $('files'), notes = $('notes');
+  $('peer').textContent = t('peer').replace('{0}', s.peer == 'this PC' ? t('thisPc') : s.peer);
+  files.textContent = '';
+  if (!s.files.length) files.appendChild(el('p', 'empty', t('nothing')));
+  s.files.forEach(function (f) {
+    var row = el('div', 'row');
+    row.appendChild(el('span', 'name', f.n));
+    row.appendChild(el('span', 'size', size(f.s)));
+    var a = el('a', 'small', t('download'));
+    a.href = '/dl?n=' + encodeURIComponent(f.n);
+    a.setAttribute('download', f.n);
+    row.appendChild(a);
+    files.appendChild(row);
+  });
+  notes.textContent = '';
+  s.notes.forEach(function (n) {
+    var row = el('div', 'row');
+    row.appendChild(el('span', 'name note', n));
+    var b = el('button', 'small', t('copy'));
+    b.onclick = function () { copy(n); b.textContent = t('copied'); setTimeout(function () { b.textContent = t('copy'); }, 1200); };
+    row.appendChild(b);
+    notes.appendChild(row);
+  });
+}
+
 function refresh() {
   fetch('/api/state').then(function (r) {
     if (r.status == 401) { location.reload(); return null; }
     return r.text();
-  }).then(function (t) {
-    if (t == null || t == last) return;
-    last = t;
-    var s = JSON.parse(t), files = $('files'), notes = $('notes');
-    $('peer').textContent = 'Private one-to-one link with ' + s.peer + '. No other device can see these files.';
-    files.textContent = '';
-    if (!s.files.length) files.appendChild(el('p', 'empty', 'Nothing here yet.'));
-    s.files.forEach(function (f) {
-      var row = el('div', 'row');
-      row.appendChild(el('span', 'name', f.n));
-      row.appendChild(el('span', 'size', size(f.s)));
-      var a = el('a', 'small', 'Download');
-      a.href = '/dl?n=' + encodeURIComponent(f.n);
-      a.setAttribute('download', f.n);
-      row.appendChild(a);
-      files.appendChild(row);
-    });
-    notes.textContent = '';
-    s.notes.forEach(function (n) {
-      var row = el('div', 'row');
-      row.appendChild(el('span', 'name note', n));
-      var b = el('button', 'small', 'Copy');
-      b.onclick = function () { copy(n); b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1200); };
-      row.appendChild(b);
-      notes.appendChild(row);
-    });
+  }).then(function (txt) {
+    if (txt == null || txt == last) return;
+    last = txt;
+    state = JSON.parse(txt);
+    render(state);
   }).catch(function () {});
 }
 
 // navigator.clipboard needs HTTPS, so fall back to the selection-based copy on plain LAN HTTP.
 function copy(text) {
   if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text); return; }
-  var t = el('textarea');
-  t.value = text;
-  t.style.position = 'fixed';
-  t.style.opacity = '0';
-  document.body.appendChild(t);
-  t.select();
+  var a = el('textarea');
+  a.value = text;
+  a.style.position = 'fixed';
+  a.style.opacity = '0';
+  document.body.appendChild(a);
+  a.select();
   try { document.execCommand('copy'); } catch (e) {}
-  document.body.removeChild(t);
+  document.body.removeChild(a);
 }
 
 var queue = [], busy = false;
 function addFiles(list) {
   for (var i = 0; i < list.length; i++) {
-    var row = el('div', 'row'), label = el('div', 'name', list[i].name + ' — waiting'), bar = el('progress');
+    var row = el('div', 'row'), label = el('div', 'name', list[i].name + ' — ' + t('waiting')), bar = el('progress');
     bar.max = 1; bar.value = 0;
     row.appendChild(label); row.appendChild(bar);
     $('ups').appendChild(row);
@@ -138,13 +181,18 @@ function next() {
   x.onloadend = function () {
     var ok = x.status == 200;
     u.bar.value = ok ? 1 : 0;
-    u.label.textContent = u.file.name + (ok ? ' — sent ✓' : ' — failed');
+    u.label.textContent = u.file.name + ' — ' + t(ok ? 'sent' : 'failed');
     if (!ok) u.label.className += ' err';
     busy = false;
     refresh();
     next();
   };
   x.send(u.file);
+}
+
+function sendNote(v) {
+  if (!v || !v.trim()) return Promise.resolve(false);
+  return fetch('/api/note', { method: 'POST', body: v }).then(function () { refresh(); return true; });
 }
 
 $('file').onchange = function () { addFiles(this.files); this.value = ''; };
@@ -156,13 +204,21 @@ document.addEventListener('drop', function (e) {
   pick.classList.remove('over');
   if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
 });
-
 $('send').onclick = function () {
-  var v = $('text').value;
-  if (!v.trim()) return;
-  fetch('/api/note', { method: 'POST', body: v }).then(function () { $('text').value = ''; refresh(); });
+  sendNote($('text').value).then(function (ok) { if (ok) $('text').value = ''; });
+};
+// Reading the clipboard only works on a secure page (HTTPS mode, or the PC's own browser).
+if (navigator.clipboard && navigator.clipboard.readText && window.isSecureContext) $('clip').hidden = false;
+$('clip').onclick = function () {
+  navigator.clipboard.readText().then(sendNote).catch(function () {});
+};
+$('lang').onclick = function () {
+  lang = lang == 'en' ? 'ur' : 'en';
+  try { localStorage.setItem('lang', lang); } catch (e) {}
+  applyLang();
 };
 
+applyLang();
 refresh();
 setInterval(refresh, 3000);
 </script>

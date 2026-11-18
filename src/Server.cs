@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -22,12 +25,15 @@ class Room
 class Server
 {
     public int Port;
-    public readonly string Folder;
+    public string Folder;                             // where new devices' folders are created
+    public volatile bool Encrypt;                     // require HTTPS from other devices
+    public volatile X509Certificate2 Cert;
     public string Code { get; private set; }          // one-time pairing code, replaced after every use
     public Func<string, string, bool> Approve;        // (device name, ip) -> allowed by the person at the PC
     public event Action CodeChanged;
     public event Action RoomsChanged;
     public event Action<Room, string> Received;
+    public event Action<string> Log;                  // one line per completed transfer, for the history file
 
     readonly byte[] page;
     readonly object gate = new object();
@@ -80,6 +86,30 @@ class Server
         lock (gate) room.Extra[Path.GetFileName(path)] = path;
     }
 
+    public void AddNote(Room room, string text)
+    {
+        lock (gate)
+        {
+            room.Notes.Insert(0, text);
+            if (room.Notes.Count > 30) room.Notes.RemoveAt(30);
+        }
+    }
+
+    void Note(string line)
+    {
+        Action<string> log = Log;
+        if (log != null) log(line);
+    }
+
+    static string Size(long n)
+    {
+        string[] u = { "B", "KB", "MB", "GB" };
+        double v = n;
+        int i = 0;
+        while (v >= 1024 && i < 3) { v /= 1024; i++; }
+        return (i == 0 ? v.ToString("0") : v.ToString("0.0")) + " " + u[i];
+    }
+
     static void Fire(Action a)
     {
         if (a != null) a();
@@ -125,7 +155,18 @@ class Server
                 c.NoDelay = true;
                 c.ReceiveTimeout = 30000;
                 c.SendTimeout = 30000;
-                NetworkStream ns = c.GetStream();
+                Stream ns = c.GetStream();
+                // HTTP and HTTPS share the port: a TLS connection always starts with byte 0x16.
+                byte[] peek = new byte[1];
+                bool tls = c.Client.Receive(peek, 0, 1, SocketFlags.Peek) == 1 && peek[0] == 0x16;
+                if (tls)
+                {
+                    X509Certificate2 cert = Cert;
+                    if (cert == null) return;
+                    SslStream ssl = new SslStream(ns, false);
+                    ssl.AuthenticateAsServer(cert, false, (SslProtocols)3072 /* TLS 1.2 */, false);
+                    ns = ssl;
+                }
                 Stream input = new BufferedStream(ns, 65536);
                 string head = ReadHead(input);
                 if (head == null) return;
@@ -146,6 +187,14 @@ class Server
 
                 IPAddress remote = ((IPEndPoint)c.Client.RemoteEndPoint).Address;
                 bool local = IPAddress.IsLoopback(remote);
+                if (Encrypt && !tls && !local)
+                {
+                    // Other devices must use HTTPS when encryption is on. (The PC's own browser stays on loopback.)
+                    string host;
+                    if (h.TryGetValue("host", out host) && Regex.IsMatch(host, @"^[\w.\-:\[\]]+$"))
+                        Send(ns, "301 Moved Permanently", "text/plain", new byte[0], "Location: https://" + host + target + "\r\n");
+                    return;
+                }
                 Room room;
                 if (local)
                 {
@@ -171,7 +220,7 @@ class Server
                     {
                         string ua;
                         h.TryGetValue("user-agent", out ua);
-                        Pair(ns, remote.ToString(), q, ua ?? "");
+                        Pair(ns, remote.ToString(), q, ua ?? "", tls);
                         return;
                     }
                 }
@@ -210,7 +259,7 @@ class Server
     }
 
     // New device: needs the current one-time code, then a Yes from the person at the PC.
-    void Pair(Stream ns, string ip, Dictionary<string, string> q, string userAgent)
+    void Pair(Stream ns, string ip, Dictionary<string, string> q, string userAgent, bool tls)
     {
         int n;
         lock (gate) fails.TryGetValue(ip, out n);
@@ -255,7 +304,7 @@ class Server
                 }
                 Fire(RoomsChanged);
                 Send(ns, "302 Found", "text/plain", new byte[0],
-                    "Location: /\r\nSet-Cookie: ws=" + room.Token + "; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict\r\n");
+                    "Location: /\r\nSet-Cookie: ws=" + room.Token + "; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict" + (tls ? "; Secure" : "") + "\r\n");
                 return;
             }
             Thread.Sleep(500);
@@ -288,7 +337,7 @@ class Server
         else if (method == "GET" && path == "/api/state")
             Send(ns, "200 OK", "application/json", Encoding.UTF8.GetBytes(StateJson(room, local)), "Cache-Control: no-store\r\n");
         else if (method == "GET" && path == "/dl" && name != null)
-            Download(ns, room, name);
+            Download(ns, room, name, local);
         else if (method == "PUT" && path == "/up" && name != null && hasLen)
             Upload(ns, input, room, name, len, local);
         else if (method == "POST" && path == "/api/note" && hasLen && len <= 65536)
@@ -296,12 +345,7 @@ class Server
             byte[] buf = new byte[len];
             ReadExact(input, buf, (int)len);
             string text = Encoding.UTF8.GetString(buf).Trim();
-            if (text.Length > 0)
-                lock (gate)
-                {
-                    room.Notes.Insert(0, text);
-                    if (room.Notes.Count > 30) room.Notes.RemoveAt(30);
-                }
+            if (text.Length > 0) AddNote(room, text);
             Send(ns, "200 OK", "text/plain", new byte[0], null);
         }
         else
@@ -338,11 +382,13 @@ class Server
             throw;
         }
         Send(ns, "200 OK", "text/plain", new byte[0], null);
+        if (local) return;
+        Note("Received from " + room.Name + ": " + Path.GetFileName(dest) + " (" + Size(len) + ")");
         Action<Room, string> ev = Received;
-        if (ev != null && !local) ev(room, Path.GetFileName(dest));
+        if (ev != null) ev(room, Path.GetFileName(dest));
     }
 
-    void Download(Stream ns, Room room, string rawName)
+    void Download(Stream ns, Room room, string rawName, bool local)
     {
         string file = Path.Combine(room.Folder, Clean(rawName));
         if (!File.Exists(file))
@@ -363,6 +409,7 @@ class Server
             byte[] hb = Encoding.ASCII.GetBytes(head);
             ns.Write(hb, 0, hb.Length);
             fs.CopyTo(ns, 65536);
+            if (!local) Note("Sent to " + room.Name + ": " + Path.GetFileName(file) + " (" + Size(fs.Length) + ")");
         }
     }
 
